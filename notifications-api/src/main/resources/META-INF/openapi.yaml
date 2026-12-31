@@ -1,0 +1,282 @@
+openapi: 3.0.3
+info:
+  title: Notifications F1 API
+  version: 1.0.0
+  description: >
+    REST API za upravljanje obvestil uporabnikom (ustvarjanje obvestil iz drugih storitev,
+    pregled, označevanje kot prebrano in brisanje).
+servers:
+  - url: http://localhost:8084/api/v1
+    description: Lokalni razvoj (quarkus:dev)
+  - url: http://notifications:8080/api/v1
+    description: Docker / skupni compose
+
+tags:
+  - name: Obvestila
+    description: Operacije nad obvestili uporabnikov
+
+paths:
+  /obvestila:
+    get:
+      tags: [Obvestila]
+      summary: Vrni seznam obvestil
+      operationId: getAllObvestila
+      parameters:
+        - name: uporabnikId
+          in: query
+          required: false
+          description: Filtriranje po ID-ju uporabnika (iz user-info)
+          schema:
+            type: integer
+            format: int64
+        - name: samoNeprebrana
+          in: query
+          required: false
+          description: Če je true, vrne samo neprebrana obvestila
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Seznam obvestil
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Obvestilo'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    post:
+      tags: [Obvestila]
+      summary: Ustvari novo obvestilo
+      operationId: createObvestilo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NovoObvestiloZahteva'
+      responses:
+        '201':
+          description: Obvestilo je bilo ustvarjeno
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Obvestilo'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /obvestila/{obvestiloId}:
+    get:
+      tags: [Obvestila]
+      summary: Vrni podrobnosti obvestila
+      operationId: getObvestiloById
+      parameters:
+        - $ref: '#/components/parameters/ObvestiloId'
+      responses:
+        '200':
+          description: Podrobnosti obvestila
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Obvestilo'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags: [Obvestila]
+      summary: Izbriši obvestilo
+      operationId: deleteObvestilo
+      parameters:
+        - $ref: '#/components/parameters/ObvestiloId'
+      responses:
+        '204':
+          description: Obvestilo je bilo izbrisano
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /obvestila/{obvestiloId}/preberi:
+    patch:
+      tags: [Obvestila]
+      summary: Označi obvestilo kot prebrano
+      operationId: markObvestiloPrebrano
+      parameters:
+        - $ref: '#/components/parameters/ObvestiloId'
+      responses:
+        '200':
+          description: Posodobljeno obvestilo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Obvestilo'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /obvestila/uporabniki/{uporabnikId}/preberi-vsa:
+    post:
+      tags: [Obvestila]
+      summary: Označi vsa obvestila uporabnika kot prebrana
+      operationId: markAllObvestilaPrebrana
+      parameters:
+        - name: uporabnikId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Število posodobljenih obvestil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PosodobitevStevilaOdgovor'
+
+components:
+  parameters:
+    ObvestiloId:
+      name: obvestiloId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+
+  schemas:
+    TipObvestila:
+      type: string
+      enum:
+        - REZULTAT_DIRKE
+        - LESTVICA_POSODOBLJENA
+        - SISTEMSKO
+
+    NovoObvestiloZahteva:
+      type: object
+      required: [uporabnikId, tip, naslov, sporocilo]
+      properties:
+        uporabnikId:
+          type: integer
+          format: int64
+          description: ID uporabnika (brez FK na drugo bazo)
+          example: 42
+        tip:
+          $ref: '#/components/schemas/TipObvestila'
+        dirkaId:
+          type: string
+          nullable: true
+          description: Neobvezni identifikator dirke (npr. brazil-2026)
+          example: brazil-2026
+        kljucIdempotence:
+          type: string
+          nullable: true
+          maxLength: 128
+          description: Opcijski ključ za preprečevanje podvojenih obvestil (409 ob konfliktu)
+          example: "rezultat-brazil-2026-42"
+        naslov:
+          type: string
+          minLength: 1
+          maxLength: 160
+          example: "Rezultati dirke: brazil-2026"
+        sporocilo:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          example: "Osvojil si 18 točk na dirki v Braziliji."
+
+    Obvestilo:
+      type: object
+      required: [id, uporabnikId, tip, naslov, sporocilo, prebrano, ustvarjenoV]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 101
+        uporabnikId:
+          type: integer
+          format: int64
+          example: 42
+        tip:
+          $ref: '#/components/schemas/TipObvestila'
+        dirkaId:
+          type: string
+          nullable: true
+          example: brazil-2026
+        naslov:
+          type: string
+          example: "Rezultati dirke: brazil-2026"
+        sporocilo:
+          type: string
+          example: "Osvojil si 18 točk na dirki v Braziliji."
+        prebrano:
+          type: boolean
+          example: false
+        ustvarjenoV:
+          type: string
+          format: date-time
+          description: UTC čas v formatu ISO-8601 (npr. 2026-12-26T20:00:00Z)
+          example: "2026-12-26T20:00:00Z"
+        prebranoV:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+
+    PosodobitevStevilaOdgovor:
+      type: object
+      required: [posodobljeno]
+      properties:
+        posodobljeno:
+          type: integer
+          format: int64
+          example: 3
+
+    Napaka:
+      type: object
+      required: [koda, sporocilo]
+      properties:
+        koda:
+          type: string
+          example: VALIDATION_ERROR
+        sporocilo:
+          type: string
+          example: "Polje sporocilo ne sme biti prazno."
+
+  responses:
+    BadRequest:
+      description: Neveljaven vnos
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Napaka'
+    NotFound:
+      description: Vir ne obstaja
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Napaka'
+    Conflict:
+      description: Konflikt (npr. podvojen kljucIdempotence)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Napaka'
+    ServiceUnavailable:
+      description: Zunanja storitev ali vir trenutno ni na voljo
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Napaka'
+    InternalError:
+      description: Nepričakovana napaka strežnika
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Napaka'
